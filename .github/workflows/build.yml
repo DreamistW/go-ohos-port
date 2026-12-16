@@ -20,7 +20,7 @@ jobs:
   normalize-titles:
     if: >-
       github.repository == 'DreamistW/go-ohos-port' && github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' && github.event.before == 'de2e0b8a3f956dfd93cbaf3b25c08d5c54e0bc1a'
+      github.ref == 'refs/heads/main' && github.event.before == 'fe79b8e98661002ea2d69d6fc3e3593d1344b763'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -51,7 +51,9 @@ jobs:
             after=$(gh api "$api/$id")
             fields='{id,tag_name,body,draft,prerelease,assets:[.assets[] | {id,name,size,digest,updated_at}]}'
             [[ $(jq -r .name <<< "$after") == "$title" ]]
-            [[ $(jq -c "$fields" <<< "$before") == $(jq -c "$fields" <<< "$after") ]]
+            original=$(jq -c "$fields" <<< "$before")
+            current=$(jq -c "$fields" <<< "$after")
+            [[ $current == "$original" ]]
             [[ $(gh api "$api/latest" --jq .id) == "$latest" ]]
             echo "$tag: $title verified" >> "$GITHUB_STEP_SUMMARY"
           done
