@@ -17,6 +17,45 @@ permissions:
   contents: read
 
 jobs:
+  normalize-titles:
+    if: >-
+      github.repository == 'DreamistW/go-ohos-port' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && github.event.before == 'de2e0b8a3f956dfd93cbaf3b25c08d5c54e0bc1a'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Update only public release names and verify preserved fields
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          api="repos/$GITHUB_REPOSITORY/releases"
+          latest=$(gh api "$api/latest" --jq .id)
+          gh api "$api" > "$RUNNER_TEMP/releases.json"
+          for tag in v0.1.0 go1.27.5-ohos.1; do
+            id=$(jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag and .draft == false) | .id' "$RUNNER_TEMP/releases.json")
+            [[ -n $id ]] || continue
+            go=$(git show "refs/tags/$tag:toolchain.lock.json" | jq -er .go_tag)
+            [[ $go =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            title="Go ${go#go} for OpenHarmony"
+            before=$(gh api "$api/$id")
+            jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false' <<< "$before" >/dev/null
+            if [[ $(jq -r .name <<< "$before") != "$title" ]]; then
+              gh api --method PATCH "$api/$id" -f name="$title" --silent
+            fi
+            after=$(gh api "$api/$id")
+            fields='{id,tag_name,body,draft,prerelease,assets:[.assets[] | {id,name,size,digest,updated_at}]}'
+            [[ $(jq -r .name <<< "$after") == "$title" ]]
+            [[ $(jq -c "$fields" <<< "$before") == $(jq -c "$fields" <<< "$after") ]]
+            [[ $(gh api "$api/latest" --jq .id) == "$latest" ]]
+            echo "$tag: $title verified" >> "$GITHUB_STEP_SUMMARY"
+          done
+
   candidate:
     if: >-
       github.repository == 'DreamistW/go-ohos-port' && github.ref == 'refs/heads/main' &&
@@ -144,7 +183,7 @@ jobs:
             ../toolchain.lock.json > toolchain-manifest.json
           assets=(openharmony-arm64-c-shared.tar.gz "$asset" SHA256SUMS.txt toolchain-manifest.json)
           go=$(jq -er .goVersion toolchain-manifest.json)
-          title="Go ${go#go} for OpenHarmony · $VERSION"
+          title="Go ${go#go} for OpenHarmony"
           notes="基于 Go ${go#go}（$go），OpenHarmony 修订 ${VERSION##*.}。包含通过 API 26 C 链接验收的 ARM64 共享库和头文件、Linux x86-64 Go 工具链、SHA-256 校验清单及 toolchain-manifest.json。"
           if is_draft=$(gh release view "$VERSION" --json isDraft --jq .isDraft); then
             if [[ "$is_draft" == false ]]; then

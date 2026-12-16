@@ -41,6 +41,8 @@ bash scripts/build-shared.sh /path/to/go-main-package "$PWD/dist/libexample.so"
 
 ## 发布
 
+Release 标题只显示 `Go X.Y.Z for OpenHarmony`，例如 `Go 1.27.5 for OpenHarmony`。版本取自该提交 `toolchain.lock.json` 的 `go_tag`。同一 Go 版本的不同修订共用标题，通过标签区分。
+
 发布标签为 `goMAJOR.MINOR.PATCH-ohos.N`。前缀必须与该提交 `toolchain.lock.json` 的 `go_tag` 一致。Go 1.27.5 首次按新格式发布为 `go1.27.5-ohos.1`，同版修订递增为 `go1.27.5-ohos.2`；升级到 Go 1.27.6 后从 `go1.27.6-ohos.1` 开始。推送正式标签后，GitHub Actions 构建并验收两个归档，再发布为 Latest Release。
 
 历史标签 [v0.1.0](https://github.com/DreamistW/go-ohos-port/tree/v0.1.0) 对应 Go 1.27.3，[v0.2.0](https://github.com/DreamistW/go-ohos-port/tree/v0.2.0) 对应 Go 1.27.5。`v0.2.0` 的 Release 当前不可公开访问。需要 Go 1.27.5 时，请使用 [go1.27.5-ohos.1](https://github.com/DreamistW/go-ohos-port/releases/tag/go1.27.5-ohos.1) 并按该版本的清单更新锁定值。
