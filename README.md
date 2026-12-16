@@ -43,7 +43,9 @@ bash scripts/build-shared.sh /path/to/go-main-package "$PWD/dist/libexample.so"
 
 发布标签为 `goMAJOR.MINOR.PATCH-ohos.N`。前缀必须与该提交 `toolchain.lock.json` 的 `go_tag` 一致。Go 1.27.5 首次按新格式发布为 `go1.27.5-ohos.1`，同版修订递增为 `go1.27.5-ohos.2`；升级到 Go 1.27.6 后从 `go1.27.6-ohos.1` 开始。推送正式标签后，GitHub Actions 构建并验收两个归档，再发布为 Latest Release。
 
-历史标签与资产保留：[v0.1.0](https://github.com/DreamistW/go-ohos-port/releases/tag/v0.1.0) 对应 Go 1.27.3，[v0.2.0](https://github.com/DreamistW/go-ohos-port/releases/tag/v0.2.0) 对应 Go 1.27.5。自 `v0.2.0` 起，`toolchain-manifest.json` 的 `version` 为完整发布标签（如 `v0.2.0` 或 `go1.27.5-ohos.1`），`goVersion` 为上游标签（两者均为 `go1.27.5`）。`goCommit` 和 `sourceCommit` 分别指向 Go 和本仓库提交。`sha256` 对应 `asset` 指定的 Linux 工具链归档，解包根目录为 `go/`。
+历史标签 [v0.1.0](https://github.com/DreamistW/go-ohos-port/tree/v0.1.0) 对应 Go 1.27.3，[v0.2.0](https://github.com/DreamistW/go-ohos-port/tree/v0.2.0) 对应 Go 1.27.5。`v0.2.0` 的 Release 当前不可公开访问。需要 Go 1.27.5 时，请使用 [go1.27.5-ohos.1](https://github.com/DreamistW/go-ohos-port/releases/tag/go1.27.5-ohos.1) 并按该版本的清单更新锁定值。
+
+`toolchain-manifest.json` 的 `version` 为完整发布标签（如 `v0.2.0` 或 `go1.27.5-ohos.1`），`goVersion` 为上游标签（两者均为 `go1.27.5`）。`goCommit` 和 `sourceCommit` 分别指向 Go 和本仓库提交。`sha256` 对应 `asset` 指定的 Linux 工具链归档，解包根目录为 `go/`。
 
 每日 UTC 04:27 自动检查锁定 Go 次版本的稳定补丁。也可在 `main` 上运行 `gh workflow run build.yml --ref main -f update_go=true`。默认手动运行、普通分支构建和 PR 不发布。自动升级需要 `GITHUB_TOKEN` 能写入候选分支、`main`、标签和 Release，无需 PR 权限。
 

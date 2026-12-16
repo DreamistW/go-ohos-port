@@ -17,22 +17,6 @@ permissions:
   contents: read
 
 jobs:
-  legacy-metadata:
-    if: >-
-      github.repository == 'DreamistW/go-ohos-port' && github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' && github.event.before == '09934103c29f4bf7bbcc38c3d233124b238e9d55'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - run: python3 scripts/legacy-metadata.py
-        env:
-          GH_TOKEN: ${{ github.token }}
-
   candidate:
     if: >-
       github.repository == 'DreamistW/go-ohos-port' && github.ref == 'refs/heads/main' &&
@@ -161,7 +145,7 @@ jobs:
           assets=(openharmony-arm64-c-shared.tar.gz "$asset" SHA256SUMS.txt toolchain-manifest.json)
           go=$(jq -er .goVersion toolchain-manifest.json)
           title="Go ${go#go} for OpenHarmony · $VERSION"
-          notes="基于 Go ${go#go}（$go），OpenHarmony 修订 ${VERSION##*.}。包含通过 API 26 C 链接验收的 ARM64 共享库和头文件、Linux x86-64 Go 工具链、SHA-256 校验清单及 toolchain-manifest.json。旧版 v0.2.0（Go 1.27.5）仍可按原标签下载。"
+          notes="基于 Go ${go#go}（$go），OpenHarmony 修订 ${VERSION##*.}。包含通过 API 26 C 链接验收的 ARM64 共享库和头文件、Linux x86-64 Go 工具链、SHA-256 校验清单及 toolchain-manifest.json。"
           if is_draft=$(gh release view "$VERSION" --json isDraft --jq .isDraft); then
             if [[ "$is_draft" == false ]]; then
               echo "Release $VERSION is already published."
