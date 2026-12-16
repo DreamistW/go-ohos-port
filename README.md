@@ -1,10 +1,10 @@
 # Go for OpenHarmony ARM64
 
-基于 [golang/go](https://github.com/golang/go) 的社区移植，目标为 `GOOS=openharmony`、`GOARCH=arm64`。工具链在 Linux x86-64 上运行，使用 OpenHarmony Native SDK 将 Go `main` 包编译成 HarmonyOS 应用可链接的 C ABI 共享库。平台补丁延续既有社区适配并保留源文件中的版权声明。各发布版本使用的 Go 上游标签、提交和源码校验值记录在对应标签下的 [toolchain.lock.json](toolchain.lock.json)。
+基于 [golang/go](https://github.com/golang/go) 的社区移植，目标为 `GOOS=openharmony`、`GOARCH=arm64`。工具链在 Linux x86-64 上运行，使用 OpenHarmony Native SDK 将 Go `main` 包编译成 HarmonyOS 应用可链接的 C ABI 共享库。平台补丁延续既有社区适配并保留源文件中的版权声明。各发布版本使用的 Go 上游标签、提交和源码校验值记录在对应标签下的 [toolchain.lock.json](toolchain.lock.json)。`go-ohos-linux-amd64.tar.gz` 是下游 `vpn-cores` 构建 VPN 核心使用的工具链输入。
 
 ## 下载与集成
 
-从 [Latest Release](https://github.com/DreamistW/go-ohos-port/releases/latest) 下载 `openharmony-arm64-c-shared.tar.gz`。若同时下载两个归档和 `SHA256SUMS.txt`，可运行 `sha256sum -c SHA256SUMS.txt` 校验归档。共享库解包后也可运行 `sha256sum -c SHA256SUMS` 校验包内文件。
+从 [Latest Release](https://github.com/DreamistW/go-ohos-port/releases/latest) 下载 `openharmony-arm64-c-shared.tar.gz`。若同时下载两个归档和 `SHA256SUMS.txt`，可运行 `sha256sum -c SHA256SUMS.txt` 校验归档。共享库解包后也可运行 `sha256sum -c SHA256SUMS` 校验包内文件。下游必须固定 Release tag 与 `go-ohos-linux-amd64.tar.gz` 的 SHA-256，不得跟随 `latest`。
 
 - `lib/arm64-v8a/libgoohos.so` 放入 HarmonyOS 项目的 `entry/libs/arm64-v8a/`。
 - `include/libgoohos.h` 放入 `entry/src/main/cpp/include/`，在 C/C++ 中包含并调用所需的导出函数。
@@ -42,6 +42,10 @@ bash scripts/build-shared.sh /path/to/go-main-package "$PWD/dist/libexample.so"
 ## 发布
 
 项目发布标签使用 `vMAJOR.MINOR.PATCH`，与 Go 的上游版本独立。推送正式版本标签后，GitHub Actions 构建并验收两个归档，再发布为 Latest Release。
+
+`v0.2.0` 基于 `go1.27.5`。Release 附带 `toolchain-manifest.json`，其中 `version` 为发布标签，`goVersion` 为 Go 标签，`goCommit` 和 `sourceCommit` 分别指向 Go 和本仓库提交。`sha256` 对应 `asset` 指定的 Linux 工具链归档，解包根目录为 `go/`。
+
+每日 UTC 04:27 或手动运行 Update Go patch release，仅检查当前 Go 次版本的稳定补丁。`scripts/update-go.py` 对未变文件按锁定位置校验，对变化文件要求完整上下文唯一匹配，重建文件锁并独立重放。工作流重新下载并构建后创建 `automation/go…` PR（仓库需允许 Actions 创建 PR）。该 PR 合并到 main 后，通过构建与链接验收才递增项目补丁标签并发布。
 
 ## 许可证
 

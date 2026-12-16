@@ -52,37 +52,68 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
+      pull-requests: read
     concurrency:
-      group: release-${{ github.ref }}
+      group: release-${{ github.sha }}
     steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Resolve release tag
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            tag=$GITHUB_REF_NAME
+          else
+            branch=automation/$(jq -r .go_tag toolchain.lock.json)
+            prs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls")
+            jq -e --arg b "$branch" 'any(.[]; .merged_at and .base.ref == "main" and .head.ref == $b and .head.repo.full_name == env.GITHUB_REPOSITORY and .merge_commit_sha == env.GITHUB_SHA)' <<< "$prs" || exit 0
+            tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[] | [.name,.commit.sha] | @tsv' | awk '$1 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/' | sort -V)
+            tag=$(awk -v sha="$GITHUB_SHA" '$2==sha {print $1}' <<< "$tags" | tail -1)
+            if [[ -z $tag ]]; then
+              last=$(tail -1 <<< "$tags" | cut -f1)
+              tag=${last%.*}.$(( ${last##*.} + 1 ))
+              gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Download validated packages
+        if: steps.version.outputs.tag != ''
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: openharmony-packages
           path: release-assets
       - name: Publish latest release
+        if: steps.version.outputs.tag != ''
         working-directory: release-assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.tag }}
         run: |
           sha256sum -c SHA256SUMS.txt
-          assets=(openharmony-arm64-c-shared.tar.gz go-ohos-linux-amd64.tar.gz SHA256SUMS.txt)
-          if is_draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
+          asset=go-ohos-linux-amd64.tar.gz
+          jq --arg asset "$asset" --arg sha "$(sha256sum "$asset" | cut -d' ' -f1)" \
+            '{schema:1,version:env.VERSION,goVersion:.go_tag,goCommit:.go_commit,sourceCommit:env.GITHUB_SHA,asset:$asset,sha256:$sha,target:"openharmony/arm64"}' \
+            ../toolchain.lock.json > toolchain-manifest.json
+          assets=(openharmony-arm64-c-shared.tar.gz "$asset" SHA256SUMS.txt toolchain-manifest.json)
+          if is_draft=$(gh release view "$VERSION" --json isDraft --jq .isDraft); then
             if [[ "$is_draft" == false ]]; then
-              echo "Release $GITHUB_REF_NAME is already published."
+              echo "Release $VERSION is already published."
               exit 0
             fi
-            gh release upload "$GITHUB_REF_NAME" --clobber "${assets[@]}"
-            gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+            gh release upload "$VERSION" --clobber "${assets[@]}"
+            gh release edit "$VERSION" --draft=false --latest
           else
-            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --latest \
-              --title "Go for OpenHarmony $GITHUB_REF_NAME" \
+            gh release create "$VERSION" "${assets[@]}" --verify-tag --latest \
+              --title "Go for OpenHarmony $VERSION" \
               --notes "包含已通过 API 26 C 链接验收的 ARM64 共享库和头文件、Linux x86-64 Go 工具链及 SHA-256 校验清单。Go 基线见此标签下的 toolchain.lock.json。"
           fi
