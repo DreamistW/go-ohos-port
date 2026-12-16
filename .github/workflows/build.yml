@@ -4,19 +4,55 @@ on:
     branches: [main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
+  schedule:
+    - cron: '27 4 * * *'
   workflow_dispatch:
+    inputs:
+      update_go:
+        description: Update and publish a compatible Go patch (main only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  candidate:
+    if: >-
+      github.repository == 'DreamistW/go-ohos-port' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.update_go))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.prepare.outputs.sha }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - id: prepare
+        run: |
+          python3 scripts/update-go.py
+          git diff --quiet -- toolchain.lock.json && exit 0
+          version=$(jq -er .go_tag toolchain.lock.json)
+          [[ $version =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git add toolchain.lock.json "patches/ohos-$version-platform.patch"
+          git diff --cached --check
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Update OpenHarmony to $version"
+          git push origin "HEAD:refs/heads/automation/$version-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: candidate
+    if: >-
+      (!cancelled()) && (needs.candidate.result == 'skipped' ||
+      (needs.candidate.result == 'success' && needs.candidate.outputs.sha != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - name: Check out source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: ${{ needs.candidate.outputs.sha || github.sha }}
           persist-credentials: false
       - name: Bootstrap Go and prepare the native SDK
         run: |
@@ -52,45 +88,46 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push'
-    needs: build
+    needs: [candidate, build]
+    if: >-
+      (!cancelled()) && needs.build.result == 'success' &&
+      ((github.event_name == 'push' && github.ref_type == 'tag') ||
+      (needs.candidate.result == 'success' && needs.candidate.outputs.sha != '' &&
+      github.ref == 'refs/heads/main' && (github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.update_go))))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
-      pull-requests: read
     concurrency:
-      group: release-${{ github.sha }}
+      group: release-${{ needs.candidate.outputs.sha || github.sha }}
+    env:
+      SOURCE_SHA: ${{ needs.candidate.outputs.sha || github.sha }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          persist-credentials: false
-      - name: Resolve release tag
-        id: version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [[ $GITHUB_REF_TYPE == tag ]]; then
-            tag=$GITHUB_REF_NAME
-          else
-            branch=automation/$(jq -r .go_tag toolchain.lock.json)
-            prs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls")
-            jq -e --arg b "$branch" 'any(.[]; .merged_at and .base.ref == "main" and .head.ref == $b and .head.repo.full_name == env.GITHUB_REPOSITORY and .merge_commit_sha == env.GITHUB_SHA)' <<< "$prs" || exit 0
-            tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[] | [.name,.commit.sha] | @tsv' | awk '$1 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/' | sort -V)
-            tag=$(awk -v sha="$GITHUB_SHA" '$2==sha {print $1}' <<< "$tags" | tail -1)
-            if [[ -z $tag ]]; then
-              last=$(tail -1 <<< "$tags" | cut -f1)
-              tag=${last%.*}.$(( ${last##*.} + 1 ))
-              gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"
-            fi
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 0
       - name: Download validated packages
-        if: steps.version.outputs.tag != ''
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: openharmony-packages
           path: release-assets
+      - name: Verify packages before promotion
+        working-directory: release-assets
+        run: sha256sum -c SHA256SUMS.txt
+      - name: Resolve release tag
+        id: version
+        run: |
+          [[ $(git rev-parse HEAD) == "$SOURCE_SHA" ]]
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            tag=$GITHUB_REF_NAME
+            [[ $(git rev-parse "refs/tags/$tag^{commit}") == "$SOURCE_SHA" ]]
+          else
+            bash scripts/promote.sh
+            exit 0
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Publish latest release
         if: steps.version.outputs.tag != ''
         working-directory: release-assets
@@ -99,10 +136,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ steps.version.outputs.tag }}
         run: |
-          sha256sum -c SHA256SUMS.txt
           asset=go-ohos-linux-amd64.tar.gz
           jq --arg asset "$asset" --arg sha "$(sha256sum "$asset" | cut -d' ' -f1)" \
-            '{schema:1,version:env.VERSION,goVersion:.go_tag,goCommit:.go_commit,sourceCommit:env.GITHUB_SHA,asset:$asset,sha256:$sha,target:"openharmony/arm64"}' \
+            '{schema:1,version:env.VERSION,goVersion:.go_tag,goCommit:.go_commit,sourceCommit:env.SOURCE_SHA,asset:$asset,sha256:$sha,target:"openharmony/arm64"}' \
             ../toolchain.lock.json > toolchain-manifest.json
           assets=(openharmony-arm64-c-shared.tar.gz "$asset" SHA256SUMS.txt toolchain-manifest.json)
           if is_draft=$(gh release view "$VERSION" --json isDraft --jq .isDraft); then
