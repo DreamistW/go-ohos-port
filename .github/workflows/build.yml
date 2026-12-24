@@ -1,8 +1,10 @@
-name: Build OpenHarmony ARM64 library
+name: Build OpenHarmony ARM64 and x86_64 libraries
 on:
   push:
     branches: [main]
-    tags: ['go[0-9]+.[0-9]+.[0-9]+-ohos.[1-9]*']
+    tags:
+      - 'go[0-9]+.[0-9]+.[0-9]+-ohos.[1-9]*'
+      - 'go[0-9]+.[0-9]+.[0-9]+-ohos.[1-9]*-pre.[1-9]*'
   pull_request:
   schedule:
     - cron: '27 4 * * *'
@@ -114,19 +116,21 @@ jobs:
           OHOS_GO_ROOT: ${{ runner.temp }}/go-ohos/go
           OHOS_SDK_NATIVE: ${{ runner.temp }}/ohos-sdk/native
           GOCACHE: ${{ runner.temp }}/go-ohos/cache
-        run: bash scripts/package-example.sh
-      - name: Package validated library and toolchain
+        run: bash scripts/package-example.sh arm64 x86_64
+      - name: Package validated libraries and toolchain
         run: |
-          tar -czf dist/openharmony-arm64-c-shared.tar.gz -C dist/c-shared .
+          tar -czf dist/openharmony-arm64-c-shared.tar.gz -C dist/c-shared-arm64-v8a .
+          tar -czf dist/openharmony-x86_64-c-shared.tar.gz -C dist/c-shared-x86_64 .
           tar -czf dist/go-ohos-linux-amd64.tar.gz -C "$RUNNER_TEMP/go-ohos" go
           cd dist
-          sha256sum openharmony-arm64-c-shared.tar.gz go-ohos-linux-amd64.tar.gz > SHA256SUMS.txt
+          sha256sum openharmony-arm64-c-shared.tar.gz openharmony-x86_64-c-shared.tar.gz go-ohos-linux-amd64.tar.gz > SHA256SUMS.txt
       - name: Upload packages
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: openharmony-packages
           path: |
             dist/openharmony-arm64-c-shared.tar.gz
+            dist/openharmony-x86_64-c-shared.tar.gz
             dist/go-ohos-linux-amd64.tar.gz
             dist/SHA256SUMS.txt
           if-no-files-found: error
@@ -168,37 +172,52 @@ jobs:
           if [[ $GITHUB_REF_TYPE == tag ]]; then
             tag=$GITHUB_REF_NAME
             go=$(jq -er .go_tag toolchain.lock.json)
-            [[ $tag =~ ^(go[0-9]+\.[0-9]+\.[0-9]+)-ohos\.[1-9][0-9]*$ && ${BASH_REMATCH[1]} == "$go" ]]
+            [[ $tag =~ ^(go[0-9]+\.[0-9]+\.[0-9]+)-ohos\.[1-9][0-9]*(-pre\.[1-9][0-9]*)?$ && ${BASH_REMATCH[1]} == "$go" ]]
             [[ $(git rev-parse "refs/tags/$tag^{commit}") == "$SOURCE_SHA" ]]
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            if [[ -n "${BASH_REMATCH[2]:-}" ]]; then
+              echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             bash scripts/promote.sh
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - name: Publish latest release
+      - name: Publish release
         if: steps.version.outputs.tag != ''
         working-directory: release-assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ steps.version.outputs.tag }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
           asset=go-ohos-linux-amd64.tar.gz
           jq --arg asset "$asset" --arg sha "$(sha256sum "$asset" | cut -d' ' -f1)" \
-            '{schema:1,version:env.VERSION,goVersion:.go_tag,goCommit:.go_commit,sourceCommit:env.SOURCE_SHA,asset:$asset,sha256:$sha,target:"openharmony/arm64"}' \
+            '{schema:2,version:env.VERSION,goVersion:.go_tag,goCommit:.go_commit,sourceCommit:env.SOURCE_SHA,asset:$asset,sha256:$sha,targets:["openharmony/arm64","openharmony/amd64"]}' \
             ../toolchain.lock.json > toolchain-manifest.json
-          assets=(openharmony-arm64-c-shared.tar.gz "$asset" SHA256SUMS.txt toolchain-manifest.json)
+          assets=(openharmony-arm64-c-shared.tar.gz openharmony-x86_64-c-shared.tar.gz "$asset" SHA256SUMS.txt toolchain-manifest.json)
           go=$(jq -er .goVersion toolchain-manifest.json)
           title="Go ${go#go} for OpenHarmony"
-          notes="基于 Go ${go#go}（$go），OpenHarmony 修订 ${VERSION##*.}。包含通过 API 26 C 链接验收的 ARM64 共享库和头文件、Linux x86-64 Go 工具链、SHA-256 校验清单及 toolchain-manifest.json。"
+          notes="基于 Go ${go#go}（$go），OpenHarmony 修订 ${VERSION#*-ohos.}。包含通过 API 26 C 链接验收的 ARM64 与 x86_64 共享库和头文件、Linux x86-64 Go 工具链、SHA-256 校验清单及 toolchain-manifest.json。"
+          if [[ "$PRERELEASE" == true ]]; then
+            create_flags=(--verify-tag --prerelease)
+            edit_flags=(--draft=false --prerelease)
+            notes="${notes}"$'\n预发布版本，仅完成构建与链接验收，未进行真机运行验证。'
+          else
+            create_flags=(--verify-tag --latest)
+            edit_flags=(--draft=false --latest)
+          fi
           if is_draft=$(gh release view "$VERSION" --json isDraft --jq .isDraft); then
             if [[ "$is_draft" == false ]]; then
               echo "Release $VERSION is already published."
               exit 0
             fi
             gh release upload "$VERSION" --clobber "${assets[@]}"
-            gh release edit "$VERSION" --draft=false --latest --title "$title" --notes "$notes"
+            gh release edit "$VERSION" "${edit_flags[@]}" --title "$title" --notes "$notes"
           else
-            gh release create "$VERSION" "${assets[@]}" --verify-tag --latest \
+            gh release create "$VERSION" "${assets[@]}" "${create_flags[@]}" \
               --title "$title" --notes "$notes"
           fi

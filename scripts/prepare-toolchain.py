@@ -96,7 +96,7 @@ def main():
     go = str(go_root / "bin/go")
     version = subprocess.check_output([go, "env", "GOVERSION"], env=env, text=True).strip()
     targets = subprocess.check_output([go, "tool", "dist", "list"], env=env, text=True).splitlines()
-    if version != lock["go_tag"] or "openharmony/arm64" not in targets:
+    if version != lock["go_tag"] or not {"openharmony/arm64", "openharmony/amd64"} <= set(targets):
         raise ValueError("unexpected built toolchain version or targets")
     print(f"{version} toolchain built at {go_root}")
 
