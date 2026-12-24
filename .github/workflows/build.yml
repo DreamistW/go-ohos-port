@@ -71,6 +71,8 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
       - id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/update-go.py
           git diff --quiet -- toolchain.lock.json && exit 0
@@ -95,6 +97,8 @@ jobs:
         with:
           ref: ${{ needs.candidate.outputs.sha || github.sha }}
           persist-credentials: false
+      - name: Verify updater API authentication
+        run: python3 scripts/test-update-go.py
       - name: Bootstrap Go and prepare the native SDK
         run: |
           python3 scripts/prepare-toolchain.py "$RUNNER_TEMP/go-ohos" &

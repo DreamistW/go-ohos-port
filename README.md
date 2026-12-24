@@ -49,7 +49,7 @@ Release 标题只显示 `Go X.Y.Z for OpenHarmony`，例如 `Go 1.27.5 for OpenH
 
 `toolchain-manifest.json` 的 `version` 为完整发布标签（如 `v0.2.0` 或 `go1.27.5-ohos.1`），`goVersion` 为上游标签（两者均为 `go1.27.5`）。`goCommit` 和 `sourceCommit` 分别指向 Go 和本仓库提交。`sha256` 对应 `asset` 指定的 Linux 工具链归档，解包根目录为 `go/`。
 
-每日 UTC 04:27 自动检查锁定 Go 次版本的稳定补丁。也可在 `main` 上运行 `gh workflow run build.yml --ref main -f update_go=true`。默认手动运行、普通分支构建和 PR 不发布。自动升级需要 `GITHUB_TOKEN` 能写入候选分支、`main`、标签和 Release，无需 PR 权限。
+每日 UTC 04:27 自动检查锁定 Go 次版本的稳定补丁。也可在 `main` 上运行 `gh workflow run build.yml --ref main -f update_go=true`。默认手动运行、普通分支构建和 PR 不发布。自动升级需要 `GITHUB_TOKEN` 能写入候选分支、`main`、标签和 Release，无需 PR 权限；访问 GitHub API 时工作流传入 `GH_TOKEN`，本地运行也可设置该变量避免匿名共享出口限流。
 
 1. `scripts/update-go.py` 对未变文件按锁定位置校验，对变化文件要求完整上下文唯一匹配，重建文件锁并独立重放。无新版时结束；上下文缺失或歧义时停止，跨次版本或不兼容变更需人工适配补丁和锁，再按正式标签流程发布。
 2. 同一次工作流将候选提交推到独立的 `automation/go…` 分支，按 SHA 在干净环境重新下载、校验、零 fuzz 应用补丁并构建工具链，完成 API 26 ARM64 共享库和 C 链接验收。

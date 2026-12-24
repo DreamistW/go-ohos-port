@@ -1,6 +1,7 @@
 """Rebase the locked platform diff onto a stable Go patch release."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import runpy
@@ -14,7 +15,14 @@ prepare = runpy.run_path(str(ROOT / 'scripts/prepare-toolchain.py'))
 
 
 def fetch(url):
-    with urllib.request.urlopen(url, timeout=60) as response:
+    headers = {'User-Agent': 'go-ohos-port-updater'}
+    api = url.startswith('https://api.github.com/')
+    if api:
+        headers['Accept'] = 'application/vnd.github+json'
+    request = urllib.request.Request(url, headers=headers)
+    if api and os.environ.get('GH_TOKEN'):
+        request.add_unredirected_header('Authorization', 'Bearer ' + os.environ['GH_TOKEN'])
+    with urllib.request.urlopen(request, timeout=60) as response:
         return json.load(response)
 
 
